@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd-resource-importer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: resource-importer
+  namespace: argocd-resource-importer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: resource-importer-reader
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "secrets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: resource-importer-reader-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: resource-importer-reader
+subjects:
+  - kind: ServiceAccount
+    name: resource-importer
+    namespace: argocd-resource-importer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-importer
+  namespace: argocd-resource-importer
+  labels:
+    app: resource-importer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: resource-importer
+  template:
+    metadata:
+      labels:
+        app: resource-importer
+    spec:
+      serviceAccountName: resource-importer
+      containers:
+        - name: resource-importer
+          image: ghcr.io/stefanskiasan/argocd-resource-importer:latest
+          imagePullPolicy: Always
+          command: ["/usr/local/bin/resource-importer"]
+          args: ["server", "--port", "8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resource-importer
+  namespace: argocd-resource-importer
+  labels:
+    app: resource-importer
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8080
+      name: http
+  selector:
+    app: resource-importer
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: resource-importer
+  namespace: argocd-resource-importer
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - resource-importer.example.com
+      secretName: resource-importer-tls
+  rules:
+    - host: resource-importer.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: resource-importer
+                port:
+                  number: 80

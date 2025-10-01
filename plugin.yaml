@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ConfigManagementPlugin
+metadata:
+  name: resource-importer
+spec:
+  version: v1.0
+  init:
+    command: [sh, -c]
+    args:
+      - |
+        echo "Initializing Resource Importer Plugin..."
+  generate:
+    command: [sh, -c]
+    args:
+      - |
+        /usr/local/bin/resource-importer discover
+  discover:
+    fileName: "argocd-resource-importer.yaml"
